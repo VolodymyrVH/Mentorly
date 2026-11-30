@@ -5,13 +5,14 @@ from models.sessions import StatusSession
 
 
 class SessionCreateSchema(BaseModel):
-    mentor_id: int
+    student_id: int
     discipline_id: int
-    title: str = Field(min_length=1, max_length=255)
+    title: str
     description: str | None = None
     repeat: bool = False
     datetime_start: datetime
     datetime_end: datetime
+
 
     @model_validator(mode="after")
     def validate_dates(self):
