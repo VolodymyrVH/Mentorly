@@ -1,146 +1,192 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="uk">
 <head>
-<meta charset="utf-8">
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mentorly API — тестування</title>
+<title>Mentorly API Tester</title>
 <style>
-:root{font-family:system-ui,-apple-system,Segoe UI,sans-serif;color:#182230;background:#f4f6f9}
-body{max-width:1100px;margin:24px auto;padding:0 16px}
-h1{margin-bottom:6px} .muted{color:#667085}
-.card{background:white;border:1px solid #dce2ea;border-radius:12px;padding:18px;margin:16px 0}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
-label{display:block;font-size:14px;margin:9px 0 4px}
-input,select,textarea{width:100%;box-sizing:border-box;padding:9px;border:1px solid #cbd5e1;border-radius:7px;font:inherit}
-button{margin-top:12px;padding:9px 13px;border:0;border-radius:7px;background:#2457c5;color:white;cursor:pointer}
-button.secondary{background:#475467} button.danger{background:#b42318}
-pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#101828;color:#e4e7ec;padding:14px;border-radius:8px;min-height:80px}
-small{color:#667085}
+:root { color-scheme: light; --bg:#f4f6f9; --panel:#fff; --text:#1e293b; --muted:#64748b; --line:#dbe2ea; --accent:#2563eb; }
+* { box-sizing:border-box } body { margin:0; font:15px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--text); }
+header { background:#15243a; color:white; padding:22px max(20px,calc((100vw - 1200px)/2)); }
+header h1 { margin:0 0 5px } header p { margin:0;color:#d1d9e5 }
+main { max-width:1200px;margin:20px auto;padding:0 16px;display:grid;gap:16px }
+.panel { background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px; }
+h2 { margin:0 0 12px } h3 { margin:14px 0 8px;font-size:16px }
+.grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px }
+label { display:block;font-weight:600;margin-bottom:4px } input,select,textarea { width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;background:white;color:var(--text); }
+textarea { min-height:115px;font-family:ui-monospace,monospace;font-size:13px }
+button { border:0;border-radius:8px;background:var(--accent);color:white;padding:9px 13px;font:inherit;cursor:pointer;margin:4px 4px 4px 0 }
+button.secondary { background:#475569 } button.danger { background:#b91c1c }
+small,.muted { color:var(--muted) } .row { display:flex;gap:8px;align-items:end;flex-wrap:wrap } .row>* { flex:1 }
+.result { white-space:pre-wrap;overflow:auto;max-height:400px;background:#0b1220;color:#d7e3f4;padding:12px;border-radius:8px;font:13px/1.5 ui-monospace,monospace; }
+details { border-top:1px solid var(--line);padding-top:12px;margin-top:12px } summary { cursor:pointer;font-weight:700 }
+.op { border:1px solid var(--line);padding:12px;border-radius:10px;margin:10px 0 }
+.status { font-weight:bold } .success { color:#15803d } .error { color:#b91c1c }
+@media(max-width:600px){main{padding:0 10px}.panel{padding:12px}}
 </style>
 </head>
 <body>
-<h1>Mentorly — API tester</h1>
-<p class="muted">Пробна сторінка для перевірки FastAPI запитів. Запусти backend і відкрий цей файл у браузері.</p>
-
-<section class="card">
-<h2>Підключення</h2>
-<label>API base URL</label><input id="base" value="http://127.0.0.1:8000">
-<label>Bearer token (заповнюється після входу)</label><input id="token" placeholder="JWT token">
-<small>Якщо браузер блокує запити через CORS, додай origin сторінки до allow_origins або відкрий HTML через локальний dev server.</small>
-</section>
-
-<section class="card">
-<h2>1. Реєстрація</h2>
+<header><h1>Mentorly API Tester</h1><p>Тестування Auth, Users, Disciplines, Mentor та Sessions</p></header>
+<main>
+<section class="panel">
+<h2>З'єднання та авторизація</h2>
 <div class="grid">
-<div><label>Ім'я</label><input id="regFirst" value="Test"></div>
-<div><label>Прізвище</label><input id="regLast" value="User"></div>
-<div><label>Email</label><input id="regEmail" type="email" value="test@example.com"></div>
-<div><label>Телефон</label><input id="regPhone" value="+9999999999999"></div>
-<div><label>Пароль</label><input id="regPassword" type="password" value="TestPassword123!"></div>
-<div><label>Дата народження</label><input id="regDob" type="date"></div>
-<div><label>Фото профілю URL (необов'язково)</label><input id="regPic" placeholder="https://..."></div>
+<div><label>API Base URL</label><input id="base" value="http://localhost:8000"></div>
+<div><label>JWT access token</label><input id="token" placeholder="Встав токен або отримай через Login"></div>
 </div>
-<button onclick="registerUser()">POST /users/</button>
-</section>
-
-<section class="card">
-<h2>2. Вхід</h2>
+<button class="secondary" onclick="clearToken()">Очистити токен</button>
+<details open><summary>Login (email або телефон)</summary>
 <div class="grid">
-<div><label>Email або телефон</label><input id="login" value="test@example.com"></div>
-<div><label>Пароль</label><input id="loginPassword" type="password" value="TestPassword123!"></div>
+<div><label>Login (username)</label><input id="login" placeholder="email або телефон"></div>
+<div><label>Password</label><input id="loginPassword" type="password"></div>
 </div>
-<button onclick="loginUser()">POST /auth/token</button>
+<button onclick="login()">POST /auth/token</button>
+</details>
+<div id="authResult" class="result">Результат login відображатиметься тут.</div>
 </section>
 
-<section class="card">
-<h2>3. Поточний користувач</h2>
-<button onclick="request('/users/me','GET')">GET /users/me</button>
-</section>
-
-<section class="card">
-<h2>4. Список користувачів (admin)</h2>
-<button onclick="request('/users/','GET')">GET /users/</button>
-</section>
-
-<section class="card">
-<h2>5. Отримати користувача за ID (admin)</h2>
-<label>User ID</label><input id="userId" type="number" value="1">
-<button onclick="request('/users/'+val('userId'),'GET')">GET /users/{id}</button>
-</section>
-
-<section class="card">
-<h2>6. Оновити користувача</h2>
-<p class="muted">Надсилаються лише заповнені поля.</p>
+<section class="panel"><h2>Users</h2>
+<div class="op"><h3>Реєстрація</h3>
 <div class="grid">
-<div><label>Ім'я</label><input id="updFirst"></div>
-<div><label>Прізвище</label><input id="updLast"></div>
-<div><label>Email</label><input id="updEmail" type="email"></div>
-<div><label>Телефон</label><input id="updPhone"></div>
-<div><label>Новий пароль</label><input id="updPassword" type="password"></div>
-<div><label>Фото профілю URL</label><input id="updPic"></div>
-</div>
-<button onclick="updateUser()">PATCH /users/{id}</button>
+<div><label>Firstname</label><input id="regFirst" value="Test"></div><div><label>Lastname</label><input id="regLast" value="User"></div>
+<div><label>Email</label><input id="regEmail" type="email" placeholder="test@example.com"></div><div><label>Phone</label><input id="regPhone" placeholder="+49123456789"></div>
+<div><label>Password (мін. 8)</label><input id="regPassword" type="password" value="Test12345!"></div><div><label>Date of birth</label><input id="regDob" type="date"></div>
+<div><label>Profile picture URL (optional)</label><input id="regPicture" placeholder="або залиш пустим"></div>
+</div><button onclick="registerUser()">POST /users/</button></div>
+<div class="op"><h3>Поточний користувач</h3><button onclick="req('GET','/users/me')">GET /users/me</button></div>
+<div class="op"><h3>Admin: список користувачів</h3>
+<div class="grid"><div><label>Skip</label><input id="userSkip" type="number" value="0"></div><div><label>Limit</label><input id="userLimit" type="number" value="100"></div></div>
+<button onclick="req('GET',`/users/?skip=${val('userSkip')}&limit=${val('userLimit')}`)">GET /users/</button></div>
+<div class="op"><h3>Admin: користувач за ID</h3><input id="userId" type="number" placeholder="user_id"><button onclick="req('GET','/users/'+val('userId'))">GET /users/{user_id}</button></div>
+<div class="op"><h3>Admin: пошук email / телефон</h3>
+<div class="grid"><div><label>Email</label><input id="userEmailLookup"></div><div><label>Phone</label><input id="userPhoneLookup"></div></div>
+<button onclick="req('GET','/users/email/'+encodeURIComponent(val('userEmailLookup')))">GET by email</button>
+<button onclick="req('GET','/users/phone/'+encodeURIComponent(val('userPhoneLookup')))">GET by phone</button></div>
+<div class="op"><h3>Редагування користувача (власник або Admin)</h3><label>User ID</label><input id="userEditId" type="number"><label>JSON update body</label><textarea id="userUpdateJson">{
+  "firstname": "Updated",
+  "lastname": "User"
+}</textarea><button onclick="reqBody('PATCH','/users/'+val('userEditId'),'userUpdateJson')">PATCH /users/{id}</button></div>
+<div class="op"><h3>Admin: зміна ролі</h3><div class="grid"><div><label>User ID</label><input id="roleUserId" type="number"></div><div><label>Role</label><select id="newRole"><option>USER</option><option>MENTOR</option><option>ADMIN</option></select></div></div>
+<button onclick="reqBodyValue('PATCH','/users/'+val('roleUserId')+'/role',{role:val('newRole')})">PATCH /users/{id}/role</button></div>
+<div class="op"><h3>Видалення (власник або Admin)</h3><input id="userDeleteId" type="number" placeholder="user_id"><button class="danger" onclick="req('DELETE','/users/'+val('userDeleteId'))">DELETE /users/{id}</button></div>
 </section>
 
-<section class="card">
-<h2>7. Змінити роль (admin)</h2>
-<label>Роль</label><select id="newRole"><option>USER</option><option>MENTOR</option><option>ADMIN</option></select>
-<button onclick="changeRole()">PATCH /users/{id}/role</button>
+<section class="panel"><h2>Disciplines <small>prefix: /discpline (написання саме так у коді)</small></h2>
+<div class="op"><h3>Список</h3><div class="grid"><div><label>Skip</label><input id="discSkip" type="number" value="0"></div><div><label>Limit</label><input id="discLimit" type="number" value="100"></div></div><button onclick="req('GET',`/discpline/?skip=${val('discSkip')}&limit=${val('discLimit')}`)">GET /discpline/</button></div>
+<div class="op"><h3>Пошук за name</h3><input id="discNameLookup"><button onclick="req('GET','/discpline/name/'+encodeURIComponent(val('discNameLookup')))">GET by name</button></div>
+<div class="op"><h3>Пошук за ID</h3><input id="discIdLookup" type="number"><button onclick="req('GET','/discpline/id/'+val('discIdLookup'))">GET by ID</button><small>Endpoint у твоєму коді потребує виправлення: path-параметр id має збігатися з назвою аргументу функції.</small></div>
+<div class="op"><h3>Створення (Admin)</h3><label>Name</label><input id="discCreateName"><button onclick="reqBodyValue('POST','/discpline/',{name:val('discCreateName')})">POST /discpline/</button></div>
+<div class="op"><h3>Оновлення (Admin)</h3><div class="grid"><div><label>ID</label><input id="discUpdateId" type="number"></div><div><label>New name</label><input id="discUpdateName"></div></div><button onclick="reqBodyValue('PATCH','/discpline/'+val('discUpdateId'),{name:val('discUpdateName')})">PATCH /discpline/{id}</button></div>
+<div class="op"><h3>Видалення (Admin)</h3><input id="discDeleteId" type="number"><button class="danger" onclick="req('DELETE','/discpline/'+val('discDeleteId'))">DELETE /discpline/{id}</button></div>
 </section>
 
-<section class="card">
-<h2>8. Видалити користувача</h2>
-<button class="danger" onclick="deleteUser()">DELETE /users/{id}</button>
+<section class="panel"><h2>Mentor: MentorDiscipline</h2>
+<div class="op"><h3>Дисципліни ментора</h3><label>Mentor ID</label><input id="mdMentorLookup" type="number"><button onclick="req('GET','/mentor/mentor-disciplines/mentor/'+val('mdMentorLookup'))">GET mentor disciplines</button></div>
+<div class="op"><h3>Створення (ментор сам або Admin)</h3><label>JSON body</label><textarea id="mdCreateJson">{
+  "mentor_id": 1,
+  "discipline_id": 1,
+  "price": 25,
+  "duration_in_minutes": 60
+}</textarea><button onclick="reqBody('POST','/mentor/','mdCreateJson')">POST /mentor/</button></div>
+<div class="op"><h3>Оновлення (власник або Admin)</h3><div class="grid"><div><label>MentorDiscipline ID</label><input id="mdUpdateId" type="number"></div></div><label>JSON update body</label><textarea id="mdUpdateJson">{
+  "price": 30,
+  "duration_in_minutes": 60
+}</textarea><button onclick="reqBody('PATCH','/mentor/'+val('mdUpdateId'),'mdUpdateJson')">PATCH /mentor/{id}</button></div>
+<div class="op"><h3>Видалення (власник або Admin)</h3><input id="mdDeleteId" type="number"><button class="danger" onclick="req('DELETE','/mentor/'+val('mdDeleteId'))">DELETE /mentor/{id}</button></div>
 </section>
 
-<section class="card">
-<h2>Відповідь сервера</h2><pre id="output">Тут з'явиться статус і відповідь API.</pre>
+<section class="panel"><h2>MentorProfiles</h2>
+<div class="op"><h3>Перегляд профілю (public)</h3><label>Mentor ID</label><input id="mpGetId" type="number"><button onclick="req('GET','/mentor/mentor-profiles/'+val('mpGetId'))">GET /mentor/mentor-profiles/{mentor_id}</button></div>
+<div class="op"><h3>Створення (MENTOR)</h3><label>JSON body</label><textarea id="mpCreateJson">{
+  "bio": "About me",
+  "degree": "Master",
+  "experience_years": 3
+}</textarea><button onclick="reqBody('POST','/mentor/mentor-profiles/','mpCreateJson')">POST /mentor/mentor-profiles/</button><small>mentor_id береться з поточного користувача; endpoint не приймає його в body.</small></div>
+<div class="op"><h3>Редагування свого профілю (MENTOR)</h3><label>JSON body</label><textarea id="mpUpdateJson">{
+  "bio": "Updated bio",
+  "degree": "Master",
+  "experience_years": 4
+}</textarea><button onclick="reqBody('PATCH','/mentor/mentor-profiles/me','mpUpdateJson')">PATCH /mentor/mentor-profiles/me</button><small>Після редагування approval_status у backend скидається на false.</small></div>
+<div class="op"><h3>Admin: approval</h3><div class="grid"><div><label>Mentor ID</label><input id="mpApprovalId" type="number"></div><div><label>Approval</label><select id="mpApprovalValue"><option value="true">true</option><option value="false">false</option></select></div></div><button onclick="reqBodyValue('PATCH','/mentor/mentor-profiles/'+val('mpApprovalId')+'/approval',{approval_status:val('mpApprovalValue')==='true'})">PATCH approval</button></div>
+<div class="op"><h3>Видалення (власник або Admin)</h3><label>Mentor ID</label><input id="mpDeleteId" type="number"><button class="danger" onclick="req('DELETE','/mentor/mentor-profiles/'+val('mpDeleteId'))">DELETE profile</button></div>
 </section>
 
+<section class="panel"><h2>Sessions <small>JSON запити editable — точні схеми/маршрути ще не звірені з кодом</small></h2>
+<div class="op"><h3>Create session</h3><label>JSON</label><textarea id="sCreateJson">{
+  "student_id": 1,
+  "discipline_id": 1,
+  "title": "Session",
+  "description": null,
+  "repeat": false,
+  "datetime_start": "2026-12-01T10:00:00+01:00",
+  "datetime_end": "2026-12-01T11:00:00+01:00"
+}</textarea><button onclick="reqBody('POST','/sessions/','sCreateJson')">POST /sessions/</button></div>
+<div class="op"><h3>My sessions</h3><label>Query string (optional)</label><input id="sMeQuery" placeholder="status=PENDING&upcoming=true"><button onclick="req('GET','/sessions/me'+(val('sMeQuery')?'?'+val('sMeQuery'):''))">GET /sessions/me</button></div>
+<div class="op"><h3>Session by ID</h3><input id="sId" type="number"><button onclick="req('GET','/sessions/'+val('sId'))">GET /sessions/{id}</button></div>
+<div class="op"><h3>Update details</h3><label>Session ID</label><input id="sUpdateId" type="number"><label>JSON</label><textarea id="sUpdateJson">{
+  "title": "Updated title",
+  "description": "Updated description",
+  "repeat": false
+}</textarea><button onclick="reqBody('PATCH','/sessions/'+val('sUpdateId'),'sUpdateJson')">PATCH details</button></div>
+<div class="op"><h3>Update status</h3><label>Session ID</label><input id="sStatusId" type="number"><label>JSON status body (adjust to schema)</label><textarea id="sStatusJson">{
+  "status": "CONFIRMED"
+}</textarea><button onclick="reqBody('PATCH','/sessions/'+val('sStatusId')+'/status','sStatusJson')">PATCH status</button></div>
+<div class="op"><h3>Reschedule</h3><label>Session ID</label><input id="sRescheduleId" type="number"><label>JSON</label><textarea id="sRescheduleJson">{
+  "datetime_start": "2026-12-02T10:00:00+01:00",
+  "datetime_end": "2026-12-02T11:00:00+01:00"
+}</textarea><button onclick="reqBody('PATCH','/sessions/'+val('sRescheduleId')+'/reschedule','sRescheduleJson')">PATCH reschedule</button></div>
+<div class="op"><h3>Availability</h3><label>Query string</label><input id="sAvailabilityQuery" placeholder="mentor_id=1&discipline_id=1&date=2026-12-01"><button onclick="req('GET','/sessions/availability?'+val('sAvailabilityQuery'))">GET availability</button></div>
+<div class="op"><h3>Delete session</h3><input id="sDeleteId" type="number"><button class="danger" onclick="req('DELETE','/sessions/'+val('sDeleteId'))">DELETE session</button></div>
+</section>
+
+<section class="panel"><h2>Остання відповідь API</h2><div id="output" class="result">Відповіді API з'являтимуться тут.</div></section>
+</main>
 <script>
-const val=id=>document.getElementById(id).value.trim();
-const base=()=>val('base').replace(/\/+$/,'');
-function show(text){document.getElementById('output').textContent=text}
-async function request(path,method='GET',body=null,form=false){
+const $ = id => document.getElementById(id);
+function val(id){return $(id).value.trim()}
+function base(){return val('base').replace(/\/+$/,'')}
+function token(){return val('token')}
+function clearToken(){ $('token').value=''; $('authResult').textContent='Token cleared.'}
+async function request(method,path,body=null,contentType='application/json'){
   const headers={};
-  if(!form && body!==null) headers['Content-Type']='application/json';
-  if(val('token')) headers['Authorization']='Bearer '+val('token');
+  if(token()) headers.Authorization='Bearer '+token();
+  if(body!==null && contentType) headers['Content-Type']=contentType;
+  let url=base()+path;
+  let opts={method,headers};
+  if(body!==null) opts.body=contentType==='application/json'?JSON.stringify(body):body;
   try{
-    const res=await fetch(base()+path,{method,headers,body:body===null?undefined:(form?body:JSON.stringify(body))});
-    const text=await res.text(); let data=text;
-    try{data=text?JSON.stringify(JSON.parse(text),null,2):'(порожня відповідь)'}catch{}
-    show(`${method} ${path}\nHTTP ${res.status} ${res.statusText}\n\n${data}`);
-    return {res,text};
-  }catch(e){show('Помилка запиту: '+e.message+'\nПеревір, чи запущений backend і чи налаштований CORS.');}
+    const response=await fetch(url,opts);
+    const raw=await response.text();
+    let data;try{data=raw?JSON.parse(raw):null}catch{data=raw}
+    const msg=`${method} ${url}\nHTTP ${response.status} ${response.statusText}\n\n${typeof data==='string'?data:JSON.stringify(data,null,2)}`;
+    $('output').textContent=msg;
+    return {response,data};
+  }catch(e){
+    $('output').textContent=`Request/network error\n${method} ${url}\n${e.message}\n\nПеревір API URL, запуск FastAPI та CORS.`;
+    throw e;
+  }
 }
+async function req(method,path){await request(method,path)}
+async function reqBody(method,path,id){try{let body=JSON.parse(val(id));await request(method,path,body)}catch(e){if(e instanceof SyntaxError)$('output').textContent='JSON parsing error: '+e.message}}
+async function reqBodyValue(method,path,body){await request(method,path,body)}
 async function registerUser(){
-  const payload={firstname:val('regFirst'),lastname:val('regLast'),email:val('regEmail'),phone:val('regPhone'),password:val('regPassword')};
-  if(val('regDob'))payload.dob=val('regDob');
-  if(val('regPic'))payload.profile_picture=val('regPic');
-  await request('/users/','POST',payload);
+  const body={
+    firstname:val('regFirst'),lastname:val('regLast'),password:val('regPassword'),
+    email:val('regEmail'),phone:val('regPhone'),dob:val('regDob'),
+    profile_picture:val('regPicture')||null
+  };
+  if(!body.dob){$('output').textContent='Вкажи дату народження (dob).';return}
+  if(body.password.length<8){$('output').textContent='Пароль повинен містити щонайменше 8 символів.';return}
+  await request('POST','/users/',body);
 }
-async function loginUser(){
+async function login(){
   const form=new URLSearchParams();
-  form.append('username',val('login'));form.append('password',val('loginPassword'));
-  const result=await request('/auth/token','POST',form,true);
-  if(result && result.res.ok){
-    try{const data=JSON.parse(result.text);if(data.access_token)document.getElementById('token').value=data.access_token;}catch{}
-  }
-}
-async function updateUser(){
-  const payload={};
-  for(const [field,id] of [['firstname','updFirst'],['lastname','updLast'],['email','updEmail'],['phone','updPhone'],['password','updPassword'],['profile_picture','updPic']]){
-    if(val(id))payload[field]=val(id);
-  }
-  if(!Object.keys(payload).length){show('Заповни хоча б одне поле для оновлення.');return}
-  await request('/users/'+val('userId'),'PATCH',payload);
-}
-async function changeRole(){
-  await request('/users/'+val('userId')+'/role','PATCH',{role:val('newRole')});
-}
-async function deleteUser(){
-  if(!confirm('Точно видалити користувача з ID '+val('userId')+'?'))return;
-  await request('/users/'+val('userId'),'DELETE');
+  form.set('username',val('login'));form.set('password',val('loginPassword'));
+  try{
+    const {response,data}=await request('POST','/auth/token',form,'application/x-www-form-urlencoded');
+    $('authResult').textContent=`HTTP ${response.status}\n`+(data?JSON.stringify(data,null,2):'');
+    if(response.ok && data && data.access_token){$('token').value=data.access_token;$('authResult').textContent+='\\nToken inserted into token field.'}
+  }catch(e){$('authResult').textContent='Login request failed: '+e.message}
 }
 </script>
 </body>
