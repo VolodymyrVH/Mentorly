@@ -11,7 +11,9 @@ from models.users import *
 from models.disciplines import *
 from models.mentors import *
 from models.sessions import *
-
+from models.languages import *
+from models.schedule import *
+from models.reviews import *
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
