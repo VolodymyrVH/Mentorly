@@ -5,7 +5,7 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 
 from core.database import init_db
-from api import auth, users, disciplines, mentors, sessions
+from api import auth, users, disciplines, mentors, sessions, languages, reviews, schedule
 
 from models.users import *
 from models.disciplines import *
@@ -39,6 +39,9 @@ app.include_router(users.router)
 app.include_router(disciplines.router)
 app.include_router(mentors.router)
 app.include_router(sessions.router)
+app.include_router(languages.router)
+app.include_router(reviews.router)
+app.include_router(schedule.router)
 
 @app.get("/")
 def read_root():

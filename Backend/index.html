@@ -26,7 +26,7 @@ details { border-top:1px solid var(--line);padding-top:12px;margin-top:12px } su
 </style>
 </head>
 <body>
-<header><h1>Mentorly API Tester</h1><p>Тестування Auth, Users, Disciplines, Mentor та Sessions</p></header>
+<header><h1>Mentorly API Tester</h1><p>Тестування Auth, Users, Disciplines, Mentor, Languages, Schedule, Reviews та Sessions</p></header>
 <main>
 <section class="panel">
 <h2>З'єднання та авторизація</h2>
@@ -111,9 +111,51 @@ details { border-top:1px solid var(--line);padding-top:12px;margin-top:12px } su
 <div class="op"><h3>Видалення (власник або Admin)</h3><label>Mentor ID</label><input id="mpDeleteId" type="number"><button class="danger" onclick="req('DELETE','/mentor/mentor-profiles/'+val('mpDeleteId'))">DELETE profile</button></div>
 </section>
 
+
+<section class="panel"><h2>Languages <small>prefix: /languages</small></h2>
+<div class="op"><h3>Список мов (public)</h3><button onclick="req('GET','/languages/')">GET /languages/</button></div>
+<div class="op"><h3>Створити мову (ADMIN)</h3><label>Назва</label><input id="langCreateName" placeholder="English"><button onclick="reqBodyValue('POST','/languages/',{name:val('langCreateName')})">POST /languages/</button></div>
+<div class="op"><h3>Видалити мову (ADMIN)</h3><label>Language ID</label><input id="langDeleteId" type="number"><button class="danger" onclick="req('DELETE','/languages/'+val('langDeleteId'))">DELETE /languages/{language_id}</button></div>
+<div class="op"><h3>Мови ментора (public)</h3><label>Mentor ID</label><input id="langMentorLookup" type="number"><button onclick="req('GET','/languages/mentor-languages/'+val('langMentorLookup'))">GET /languages/mentor-languages/{mentor_id}</button></div>
+<div class="op"><h3>Додати мову собі (MENTOR)</h3><label>Language ID</label><input id="langMentorAddId" type="number"><button onclick="reqBodyValue('POST','/languages/mentor-languages/',{language_id:Number(val('langMentorAddId'))})">POST /languages/mentor-languages/</button></div>
+<div class="op"><h3>Видалити мову зі свого профілю (MENTOR)</h3><label>Language ID</label><input id="langMentorRemoveId" type="number"><button class="danger" onclick="req('DELETE','/languages/mentor-languages/'+val('langMentorRemoveId'))">DELETE /languages/mentor-languages/{language_id}</button></div>
+</section>
+
+<section class="panel"><h2>Schedule <small>prefix: /schedule</small></h2>
+<div class="op"><h3>Довідник днів тижня (public)</h3><button onclick="req('GET','/schedule/days/')">GET /schedule/days/</button></div>
+<div class="op"><h3>Розклад ментора (public)</h3><label>Mentor ID</label><input id="scheduleMentorLookup" type="number"><button onclick="req('GET','/schedule/'+val('scheduleMentorLookup'))">GET /schedule/{mentor_id}</button></div>
+<div class="op"><h3>Створити часовий інтервал (MENTOR)</h3><label>JSON body</label><textarea id="scheduleCreateJson">{
+  "day_of_week": 1,
+  "start_time": "09:00:00",
+  "end_time": "17:00:00",
+  "is_available": true
+}</textarea><button onclick="reqBody('POST','/schedule/','scheduleCreateJson')">POST /schedule/</button></div>
+<div class="op"><h3>Оновити інтервал (власник або ADMIN)</h3><label>Schedule ID</label><input id="scheduleUpdateId" type="number"><label>JSON body</label><textarea id="scheduleUpdateJson">{
+  "start_time": "10:00:00",
+  "end_time": "18:00:00",
+  "is_available": true
+}</textarea><button onclick="reqBody('PATCH','/schedule/'+val('scheduleUpdateId'),'scheduleUpdateJson')">PATCH /schedule/{schedule_id}</button></div>
+<div class="op"><h3>Видалити інтервал (власник або ADMIN)</h3><label>Schedule ID</label><input id="scheduleDeleteId" type="number"><button class="danger" onclick="req('DELETE','/schedule/'+val('scheduleDeleteId'))">DELETE /schedule/{schedule_id}</button></div>
+</section>
+
+<section class="panel"><h2>Reviews <small>prefix: /reviews</small></h2>
+<div class="op"><h3>Відгуки про ментора (public)</h3><label>Mentor ID</label><input id="reviewMentorLookup" type="number"><button onclick="req('GET','/reviews/mentor/'+val('reviewMentorLookup'))">GET /reviews/mentor/{mentor_id}</button></div>
+<div class="op"><h3>Мої відгуки (authenticated)</h3><button onclick="req('GET','/reviews/me')">GET /reviews/me</button></div>
+<div class="op"><h3>Створити відгук (USER)</h3><label>JSON body</label><textarea id="reviewCreateJson">{
+  "mentor_id": 3,
+  "rating": 5,
+  "comment": "Great mentor! Very helpful."
+}</textarea><button onclick="reqBody('POST','/reviews/','reviewCreateJson')">POST /reviews/</button></div>
+<div class="op"><h3>Редагувати власний відгук (автор або ADMIN)</h3><label>Review ID</label><input id="reviewUpdateId" type="number"><label>JSON body</label><textarea id="reviewUpdateJson">{
+  "rating": 4,
+  "comment": "Updated review"
+}</textarea><button onclick="reqBody('PATCH','/reviews/'+val('reviewUpdateId'),'reviewUpdateJson')">PATCH /reviews/{review_id}</button></div>
+<div class="op"><h3>Видалити власний відгук (автор або ADMIN)</h3><label>Review ID</label><input id="reviewDeleteId" type="number"><button class="danger" onclick="req('DELETE','/reviews/'+val('reviewDeleteId'))">DELETE /reviews/{review_id}</button></div>
+</section>
+
 <section class="panel"><h2>Sessions <small>JSON запити editable — точні схеми/маршрути ще не звірені з кодом</small></h2>
 <div class="op"><h3>Create session</h3><label>JSON</label><textarea id="sCreateJson">{
-  "student_id": 1,
+  "student_id": 5,
   "discipline_id": 1,
   "title": "Session",
   "description": null,
@@ -147,25 +189,70 @@ function val(id){return $(id).value.trim()}
 function base(){return val('base').replace(/\/+$/,'')}
 function token(){return val('token')}
 function clearToken(){ $('token').value=''; $('authResult').textContent='Token cleared.'}
-async function request(method,path,body=null,contentType='application/json'){
-  const headers={};
-  if(token()) headers.Authorization='Bearer '+token();
-  if(body!==null && contentType) headers['Content-Type']=contentType;
-  let url=base()+path;
-  let opts={method,headers};
-  if(body!==null) opts.body=contentType==='application/json'?JSON.stringify(body):body;
-  try{
-    const response=await fetch(url,opts);
-    const raw=await response.text();
-    let data;try{data=raw?JSON.parse(raw):null}catch{data=raw}
-    const msg=`${method} ${url}\nHTTP ${response.status} ${response.statusText}\n\n${typeof data==='string'?data:JSON.stringify(data,null,2)}`;
-    $('output').textContent=msg;
-    return {response,data};
-  }catch(e){
-    $('output').textContent=`Request/network error\n${method} ${url}\n${e.message}\n\nПеревір API URL, запуск FastAPI та CORS.`;
+
+async function request(method, path, body = null, contentType = 'application/json') {
+  const headers = {};
+
+  // Отримуємо токен один раз
+  const currentToken = token();
+
+  // Додаємо авторизацію
+  if (currentToken) {
+    headers.Authorization = `Bearer ${currentToken}`;
+  }
+
+  if (body !== null && contentType) {
+    headers['Content-Type'] = contentType;
+  }
+
+  const url = base() + path;
+  const opts = { method, headers };
+
+  if (body !== null) {
+    opts.body = contentType === 'application/json'
+      ? JSON.stringify(body)
+      : body;
+  }
+
+  try {
+    console.log(`[API] ${method} ${url}`);
+    console.log('[API] Token exists:', !!currentToken);
+
+    const response = await fetch(url, opts);
+    const raw = await response.text();
+
+    let data;
+    try {
+      data = raw ? JSON.parse(raw) : null;
+    } catch {
+      data = raw;
+    }
+
+    console.log('[API] Status:', response.status);
+
+    const msg = `${method} ${url}
+HTTP ${response.status} ${response.statusText}
+
+${typeof data === 'string'
+  ? data
+  : JSON.stringify(data, null, 2)}`;
+
+    $('output').textContent = msg;
+
+    // Не видаляємо токен автоматично при помилці
+    return { response, data };
+
+  } catch (e) {
+    $('output').textContent = `Request/network error
+${method} ${url}
+${e.message}
+
+Перевір API URL, запуск FastAPI та CORS.`;
+
     throw e;
   }
 }
+
 async function req(method,path){await request(method,path)}
 async function reqBody(method,path,id){try{let body=JSON.parse(val(id));await request(method,path,body)}catch(e){if(e instanceof SyntaxError)$('output').textContent='JSON parsing error: '+e.message}}
 async function reqBodyValue(method,path,body){await request(method,path,body)}
