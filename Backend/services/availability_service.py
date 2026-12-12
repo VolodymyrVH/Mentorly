@@ -107,8 +107,6 @@ def build_availability(db: Session, mentor_id: int, student_id: int, requested_d
         "date": requested_date.isoformat(),
         "slot_minutes": SLOT_MINUTES,
         "duration_in_minutes": duration_minutes,
-
-        # Результати математичної моделі
         "mentor_mask": mask_to_string(mentor_mask),
         "student_mask": mask_to_string(student_mask),
         "match_mask": mask_to_string(match_mask),

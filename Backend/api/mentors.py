@@ -1,11 +1,17 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.orm import Session
+from datetime import date, time
+from decimal import Decimal
 from schemas.mentors import *
 from models.users import User, UserRole
 from models.disciplines import Discipline
 from models.mentors import *
 from core.database import get_db
 from api.auth import get_current_user
+from services.mentor_rating import calculate_mentor_rating
+from services.mentor_price_recom import get_mentor_recommendations
+
+
 
 router = APIRouter(prefix="/mentor", tags=["tags"])
 
@@ -235,3 +241,37 @@ def delete_mentor_profile(mentor_id: int, db: Session = Depends(get_db), current
     db.commit()
 
     return None
+
+
+@router.get("/rating/{mentor_id}")
+def get_mentor_rating(mentor_id: int, db: Session = Depends(get_db),):
+    mentor = db.query(User).filter(User.id == mentor_id, User.role == UserRole.MENTOR).first()
+    if not mentor:
+        raise HTTPException(404, "Mentor not found")
+
+    return calculate_mentor_rating(db, mentor_id)
+
+
+
+@router.get("/recommendations")
+def recommend_mentors(discipline_id: int, language_id: int, requested_date: date = Query(alias="date"), requested_time: time = Query(alias="time"), max_budget: Decimal = Query(gt=0),  db: Session = Depends(get_db), current_user: User = Depends(get_current_user),):
+    if current_user.role != UserRole.USER:
+        raise HTTPException(status_code=403, detail="Only students can request mentor recommendations")
+
+    if requested_time.second != 0 or requested_time.microsecond != 0:
+        raise HTTPException(status_code=400, detail="Time must be specified in HH:MM format")
+
+    if requested_time.minute not in (0, 30):
+        raise HTTPException(status_code=400, detail="Time must start at a 30-minute interval")
+
+    recommendations = get_mentor_recommendations(
+        db=db,
+        student_id=current_user.id,
+        discipline_id=discipline_id,
+        requested_date=requested_date,
+        requested_time=requested_time,
+        max_budget=max_budget,
+        language_id=language_id,
+    )
+
+    return {"total": len(recommendations), "recommendations": recommendations,}
