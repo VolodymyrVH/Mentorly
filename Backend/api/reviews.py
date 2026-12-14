@@ -5,6 +5,7 @@ from api.auth import get_current_user
 from models.users import User, UserRole
 from models.reviews import Review
 from schemas.reviews import ReviewCreateSchema, ReviewUpdateSchema, ReviewResponseSchema
+from services.mentor_rating import calculate_mentor_rating
 
 
 router = APIRouter(prefix="/reviews", tags=["reviews"])
@@ -52,6 +53,7 @@ def create_review(data: ReviewCreateSchema, db: Session = Depends(get_db), curre
     db.add(review)
     db.commit()
     db.refresh(review)
+    calculate_mentor_rating(db, mentor.id)
 
     return review
 
@@ -87,5 +89,6 @@ def delete_review(review_id: int, db: Session = Depends(get_db), current_user: U
 
     db.delete(review)
     db.commit()
+    calculate_mentor_rating(db, review.mentor_id)
 
     return {"detail": "Review deleted successfully"}

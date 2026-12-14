@@ -153,6 +153,46 @@ details { border-top:1px solid var(--line);padding-top:12px;margin-top:12px } su
 <div class="op"><h3>Видалити власний відгук (автор або ADMIN)</h3><label>Review ID</label><input id="reviewDeleteId" type="number"><button class="danger" onclick="req('DELETE','/reviews/'+val('reviewDeleteId'))">DELETE /reviews/{review_id}</button></div>
 </section>
 
+
+<section class="panel">
+  <h2>Автоматична перевірка сервісів</h2>
+  <p class="muted">Перевіряє реальні HTTP-запити до FastAPI. Для захищених endpoint потрібен JWT. Це smoke-тести доступності та HTTP-відповідей, а не повна перевірка бізнес-логіки.</p>
+
+  <div class="grid">
+    <div><label>Mentor ID</label><input id="checkMentorId" type="number" value="3"></div>
+    <div><label>Student ID (для availability)</label><input id="checkStudentId" type="number" value="4"><small>Використовується лише для пояснення; студент визначається з JWT.</small></div>
+    <div><label>Discipline ID</label><input id="checkDisciplineId" type="number" value="1"></div>
+    <div><label>Language ID</label><input id="checkLanguageId" type="number" value="1"></div>
+    <div><label>Дата (YYYY-MM-DD)</label><input id="checkDate" type="date"></div>
+    <div><label>Час (HH:MM)</label><input id="checkTime" type="time" value="10:00" step="1800"></div>
+    <div><label>Максимальний бюджет</label><input id="checkBudget" type="number" min="0.01" step="0.01" value="500"></div>
+  </div>
+
+  <div class="row" style="margin-top:10px">
+    <button onclick="runAllServiceChecks()">Запустити всі перевірки</button>
+    <button class="secondary" onclick="clearServiceChecks()">Очистити результати</button>
+  </div>
+
+  <div class="op">
+    <h3>Окремі перевірки</h3>
+    <button onclick="runServiceCheck('Mentor rating', () => `/mentor/rating/${val('checkMentorId')}`)">GET рейтинг ментора</button>
+    <button onclick="runServiceCheck('Mentor recommendations', recommendationPath)">GET рекомендації</button>
+    <button onclick="runServiceCheck('Session availability', availabilityPath)">GET доступні слоти</button>
+    <button onclick="runServiceCheck('My sessions', () => '/sessions/me')">GET мої сесії</button>
+    <button onclick="runServiceCheck('Mentor reviews', () => `/reviews/mentor/${val('checkMentorId')}`)">GET відгуки ментора</button>
+    <button onclick="runServiceCheck('Mentor profile', () => `/mentor/mentor-profiles/${val('checkMentorId')}`)">GET профіль ментора</button>
+    <button onclick="runServiceCheck('Mentor disciplines', () => `/mentor/mentor-disciplines/mentor/${val('checkMentorId')}`)">GET дисципліни ментора</button>
+    <button onclick="runServiceCheck('Mentor languages', () => `/languages/mentor-languages/${val('checkMentorId')}`)">GET мови ментора</button>
+    <button onclick="runServiceCheck('Mentor schedule', () => `/schedule/${val('checkMentorId')}`)">GET розклад ментора</button>
+    <button onclick="runServiceCheck('Languages list', () => '/languages/')">GET список мов</button>
+    <button onclick="runServiceCheck('Schedule days', () => '/schedule/days/')">GET довідник днів</button>
+  </div>
+
+  <h3>Результати перевірок</h3>
+  <div id="serviceCheckSummary" class="result">Перевірки ще не запускалися.</div>
+  <div id="serviceCheckDetails" class="result" style="margin-top:10px">Деталі запитів з'являться тут.</div>
+</section>
+
 <section class="panel"><h2>Sessions <small>JSON запити editable — точні схеми/маршрути ще не звірені з кодом</small></h2>
 <div class="op"><h3>Create session</h3><label>JSON</label><textarea id="sCreateJson">{
   "student_id": 5,
@@ -275,6 +315,133 @@ async function login(){
     if(response.ok && data && data.access_token){$('token').value=data.access_token;$('authResult').textContent+='\\nToken inserted into token field.'}
   }catch(e){$('authResult').textContent='Login request failed: '+e.message}
 }
+
+
+// ---- Автоматичні smoke-перевірки сервісів ----
+if ($('checkDate') && !$('checkDate').value) $('checkDate').value = new Date().toISOString().slice(0, 10);
+function recommendationPath() {
+  const params = new URLSearchParams({
+    discipline_id: val('checkDisciplineId'),
+    language_id: val('checkLanguageId'),
+    date: val('checkDate'),
+    time: val('checkTime'),
+    max_budget: val('checkBudget')
+  });
+  return `/mentor/recommendations?${params.toString()}`;
+}
+
+function availabilityPath() {
+  const params = new URLSearchParams({
+    mentor_id: val('checkMentorId'),
+    discipline_id: val('checkDisciplineId'),
+    date: val('checkDate')
+  });
+  return `/sessions/availability?${params.toString()}`;
+}
+
+const serviceCheckResults = [];
+
+function clearServiceChecks() {
+  serviceCheckResults.length = 0;
+  $('serviceCheckSummary').textContent = 'Результати очищено.';
+  $('serviceCheckDetails').textContent = 'Деталі запитів зявляться тут.';
+}
+
+function renderServiceChecks() {
+  const passed = serviceCheckResults.filter(item => item.ok).length;
+  const failed = serviceCheckResults.length - passed;
+  $('serviceCheckSummary').textContent =
+    `Усього: ${serviceCheckResults.length} | Успішно: ${passed} | Помилки: ${failed}\\n` +
+    serviceCheckResults.map(item =>
+      `${item.ok ? 'PASS' : 'FAIL'} — ${item.name}: HTTP ${item.status} (${item.duration} ms)`
+    ).join('\\n');
+
+  $('serviceCheckDetails').textContent = serviceCheckResults.map(item =>
+    `${item.name}\\n${item.method} ${item.url}\\nHTTP ${item.status} ${item.statusText}\\n` +
+    `${JSON.stringify(item.data, null, 2)}`
+  ).join('\\n\\n------------------------------\\n\\n');
+}
+
+async function runServiceCheck(name, pathFactory) {
+  const path = typeof pathFactory === 'function' ? pathFactory() : pathFactory;
+  if (!path || path.includes('undefined') || path.includes('NaN')) {
+    const invalid = {
+      name, method: 'GET', url: path || '(не сформовано)', status: 'N/A',
+      statusText: 'Перевір параметри', duration: 0, data: 'Не заповнені обов’язкові параметри.',
+      ok: false
+    };
+    serviceCheckResults.push(invalid);
+    renderServiceChecks();
+    return invalid;
+  }
+
+  const headers = {};
+  const currentToken = token();
+  if (currentToken) headers.Authorization = `Bearer ${currentToken}`;
+
+  const url = base() + path;
+  const started = performance.now();
+
+  try {
+    const response = await fetch(url, { method: 'GET', headers });
+    const raw = await response.text();
+    let data;
+    try { data = raw ? JSON.parse(raw) : null; }
+    catch { data = raw; }
+
+    const item = {
+      name, method: 'GET', url, status: response.status,
+      statusText: response.statusText,
+      duration: Math.round(performance.now() - started),
+      data,
+      // HTTP 2xx/3xx вважаємо успішним транспортним результатом.
+      // 401/403 означають проблему авторизації/прав, 404 — маршрут або ресурс.
+      ok: response.ok
+    };
+    serviceCheckResults.push(item);
+    renderServiceChecks();
+    return item;
+  } catch (error) {
+    const item = {
+      name, method: 'GET', url, status: 'NETWORK ERROR',
+      statusText: error.message,
+      duration: Math.round(performance.now() - started),
+      data: 'Перевір API Base URL, доступність FastAPI та CORS.',
+      ok: false
+    };
+    serviceCheckResults.push(item);
+    renderServiceChecks();
+    return item;
+  }
+}
+
+async function runAllServiceChecks() {
+  if (!val('checkDate')) {
+    $('serviceCheckSummary').textContent = 'Вкажи дату для перевірки рекомендацій та доступності.';
+    return;
+  }
+  serviceCheckResults.length = 0;
+  renderServiceChecks();
+
+  const checks = [
+    ['Mentor rating', () => `/mentor/rating/${val('checkMentorId')}`],
+    ['Mentor recommendations', recommendationPath],
+    ['Session availability', availabilityPath],
+    ['My sessions', () => '/sessions/me'],
+    ['Mentor reviews', () => `/reviews/mentor/${val('checkMentorId')}`],
+    ['Mentor profile', () => `/mentor/mentor-profiles/${val('checkMentorId')}`],
+    ['Mentor disciplines', () => `/mentor/mentor-disciplines/mentor/${val('checkMentorId')}`],
+    ['Mentor languages', () => `/languages/mentor-languages/${val('checkMentorId')}`],
+    ['Mentor schedule', () => `/schedule/${val('checkMentorId')}`],
+    ['Languages list', () => '/languages/'],
+    ['Schedule days', () => '/schedule/days/']
+  ];
+
+  for (const [name, pathFactory] of checks) {
+    await runServiceCheck(name, pathFactory);
+  }
+}
+
 </script>
 </body>
 </html>

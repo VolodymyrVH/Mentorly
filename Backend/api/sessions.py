@@ -9,7 +9,7 @@ from models.disciplines import Discipline
 from models.mentors import MentorDiscipline, MentorProfiles
 from schemas.sessions import SessionCreateSchema, SessionResponseSchema, SessionUpdateSchema, SessionStatusUpdateSchema, SessionRescheduleSchema
 from api.auth import get_current_user
-
+from services.availability_service import build_availability, check_mentor_working_hours
 
 router = APIRouter(prefix="/sessions", tags=["Sessions"])
 
@@ -86,6 +86,12 @@ def create_session(data: SessionCreateSchema, db: Session = Depends(get_db), cur
 
     mentor_discipline = check_mentor_discipline(mentor.id, discipline.id, db)
     check_duration(data.datetime_start, data.datetime_end, mentor_discipline.duration_in_minutes)
+    check_mentor_working_hours(
+        db,
+        mentor.id,
+        data.datetime_start,
+        data.datetime_end
+    )
     check_session_conflict(db, mentor.id, student.id, data.datetime_start, data.datetime_end)
 
     new_session = SessionModel(
@@ -131,62 +137,33 @@ def get_my_sessions(status_filter: StatusSession | None = Query( default=None, a
     return query.order_by(SessionModel.datetime_start.asc()).all()
 
 
+
 @router.get("/availability")
 def get_availability(mentor_id: int, discipline_id: int, requested_date: date = Query(alias="date"), db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    mentor = db.query(User).filter(User.id == mentor_id, User.role == UserRole.MENTOR).first()
+    if current_user.role != UserRole.USER:
+        raise HTTPException(status_code=403, detail="Only students can search for available sessions")
+
+    mentor = (db.query(User).filter(User.id == mentor_id, User.role == UserRole.MENTOR).first())
+
     if not mentor:
-        raise HTTPException(status_code=404, detail="Mentor not found")
+        raise HTTPException(404, "Mentor not found")
 
     check_mentor_approved(mentor.id, db)
-    mentor_discipline = check_mentor_discipline(mentor.id, discipline_id, db)
 
-    day_start = datetime.combine(requested_date, time.min)
-    day_end = day_start + timedelta(days=1)
+    mentor_discipline = check_mentor_discipline(
+        mentor.id,
+        discipline_id,
+        db
+    )
 
-    booked_sessions = db.query(SessionModel).filter(
-        SessionModel.mentor_id == mentor_id,
-        SessionModel.status.in_(ACTIVE_STATUSES),
-        SessionModel.datetime_start < day_end,
-        SessionModel.datetime_end > day_start
-    ).all()
+    return build_availability(
+        db=db,
+        mentor_id=mentor.id,
+        student_id=current_user.id,
+        requested_date=requested_date,
+        duration_minutes=mentor_discipline.duration_in_minutes,
+    )
 
-    busy_intervals = [
-        {
-            "start": s.datetime_start,
-            "end": s.datetime_end
-        }
-        for s in booked_sessions
-    ]
-
-    slot_minutes = 30
-    duration_minutes = mentor_discipline.duration_in_minutes
-
-    available_slots = []
-    current_slot = day_start
-
-    while (current_slot + timedelta(minutes=duration_minutes) <= day_end):
-        slot_end = current_slot + timedelta( minutes=duration_minutes)
-        is_busy = any(
-            interval["start"] < slot_end
-            and interval["end"] > current_slot
-            for interval in busy_intervals
-        )
-
-        if not is_busy:
-            available_slots.append({
-                "datetime_start": current_slot.isoformat(),
-                "datetime_end": slot_end.isoformat()
-            })
-
-        current_slot += timedelta(minutes=slot_minutes)
-
-    return {
-        "mentor_id": mentor_id,
-        "discipline_id": discipline_id,
-        "date": requested_date,
-        "duration_in_minutes": duration_minutes,
-        "available_slots": available_slots
-    }
 
 
 @router.get("/{session_id}", response_model=SessionResponseSchema)
@@ -302,6 +279,13 @@ def reschedule_session(session_id: int, data: SessionRescheduleSchema, db: Sessi
         data.datetime_start,
         data.datetime_end,
         mentor_discipline.duration_in_minutes
+    )
+
+    check_mentor_working_hours(
+        db,
+        session.mentor_id,
+        data.datetime_start,
+        data.datetime_end
     )
 
     session.datetime_start = data.datetime_start
