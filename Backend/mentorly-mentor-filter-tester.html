@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mentorly — тестування фільтрів менторів</title>
+<style>
+:root{color-scheme:light;--bg:#f4f6f9;--panel:#fff;--text:#1e293b;--muted:#64748b;--line:#dbe2ea;--accent:#2563eb}
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 system-ui,sans-serif;background:var(--bg);color:var(--text)}
+header{background:#15243a;color:white;padding:22px max(18px,calc((100vw - 1100px)/2))}
+header h1{margin:0 0 5px}header p{margin:0;color:#d1d9e5}
+main{max-width:1100px;margin:20px auto;padding:0 16px;display:grid;gap:16px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:18px}
+h2{margin:0 0 12px}h3{font-size:16px;margin:0 0 8px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
+label{display:block;font-weight:600;margin-bottom:4px}input{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:8px;font:inherit}
+button{border:0;border-radius:8px;background:var(--accent);color:white;padding:9px 13px;font:inherit;cursor:pointer;margin:4px 4px 4px 0}
+button.secondary{background:#475569}button:disabled{opacity:.55;cursor:wait}
+small,.muted{color:var(--muted)}.test{border:1px solid var(--line);padding:12px;border-radius:10px;margin:10px 0}
+.result{white-space:pre-wrap;overflow:auto;max-height:430px;background:#0b1220;color:#d7e3f4;padding:12px;border-radius:8px;font:13px/1.5 ui-monospace,monospace}
+.pass{color:#16a34a}.fail{color:#dc2626}.tag{font-weight:700}
+@media(max-width:600px){main{padding:0 10px}.panel{padding:12px}}
+</style>
+</head>
+<body>
+<header><h1>Mentorly — тестування фільтрів менторів</h1><p>Кожен фільтр перевіряється окремим GET-запитом до /mentor/</p></header>
+<main>
+<section class="panel">
+<h2>З'єднання та авторизація</h2>
+<div class="grid">
+  <div><label>API Base URL</label><input id="base" value="http://localhost:8000"></div>
+  <div><label>JWT access token</label><input id="token" placeholder="Токен необов'язковий, якщо endpoint public"></div>
+</div>
+<p class="muted">Якщо endpoint вимагає авторизацію, встав JWT. Токен надсилається як Bearer.</p>
+</section>
+
+<section class="panel">
+<h2>Параметри фільтрів</h2>
+<div class="grid">
+  <div><label>Discipline ID</label><input id="disciplineId" type="number" min="1" value="1"></div>
+  <div><label>Language ID</label><input id="languageId" type="number" min="1" value="1"></div>
+  <div><label>Максимальний бюджет</label><input id="maxBudget" type="number" min="0.01" step="0.01" value="500"></div>
+  <div><label>Мінімальний рейтинг</label><input id="minRating" type="number" min="0" max="5" step="0.1" value="4"></div>
+  <div><label>Пошуковий текст</label><input id="search" value="Python" placeholder="Ім'я, біографія або освіта"></div>
+  <div><label>Дата доступності</label><input id="date" type="date"></div>
+  <div><label>Час доступності</label><input id="time" type="time" value="10:00" step="1800"></div>
+  <div><label>Limit</label><input id="limit" type="number" min="1" max="100" value="50"></div>
+  <div><label>Offset</label><input id="offset" type="number" min="0" value="0"></div>
+</div>
+<p class="muted">Для тесту доступності передаються разом date і time. Для інших перевірок надсилається лише один фільтр.</p>
+</section>
+
+<section class="panel">
+<h2>Окремі перевірки</h2>
+<p class="muted">Кнопка кожного фільтра виконує тільки один запит. «Усі окремо» запускає ці запити послідовно, не об'єднуючи фільтри.</p>
+<div class="test"><h3>1. Без фільтрів</h3><button onclick="runTest('Усі ментори', {})">GET /mentor/</button></div>
+<div class="test"><h3>2. Лише напрям</h3><button onclick="runFieldTest('Лише discipline_id','discipline_id','disciplineId')">Перевірити напрям</button></div>
+<div class="test"><h3>3. Лише мова</h3><button onclick="runFieldTest('Лише language_id','language_id','languageId')">Перевірити мову</button></div>
+<div class="test"><h3>4. Лише максимальний бюджет</h3><button onclick="runFieldTest('Лише max_budget','max_budget','maxBudget')">Перевірити бюджет</button></div>
+<div class="test"><h3>5. Лише мінімальний рейтинг</h3><button onclick="runFieldTest('Лише min_rating','min_rating','minRating')">Перевірити рейтинг</button></div>
+<div class="test"><h3>6. Лише текстовий пошук</h3><button onclick="runFieldTest('Лише search','search','search')">Перевірити пошук</button></div>
+<div class="test"><h3>7. Лише доступність на дату й час</h3><button onclick="runAvailabilityTest()">Перевірити доступність</button></div>
+<div class="test"><h3>8. Пагінація без інших фільтрів</h3><button onclick="runPaginationTest()">Перевірити limit + offset</button></div>
+<div class="test"><h3>9. Комбінація фільтрів (додатковий тест)</h3><button onclick="runCombinedTest()">Перевірити комбінацію</button></div>
+<div style="margin-top:12px">
+  <button onclick="runAllSeparate()">Запустити всі окремі перевірки</button>
+  <button class="secondary" onclick="clearResults()">Очистити результати</button>
+</div>
+</section>
+
+<section class="panel">
+<h2>Підсумок</h2>
+<div id="summary" class="result">Перевірки ще не запускалися.</div>
+<h3 style="margin-top:14px">Деталі запитів та відповідей</h3>
+<div id="details" class="result">Результати запитів з'являться тут.</div>
+</section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const value = id => $(id).value.trim();
+const results = [];
+let busy = false;
+
+function apiBase(){ return value('base').replace(/\/+$/,''); }
+function makeUrl(params={}){
+  const query = new URLSearchParams();
+  for(const [key,val] of Object.entries(params)){
+    if(val !== undefined && val !== null && String(val).trim() !== '') query.set(key,String(val));
+  }
+  return apiBase() + '/mentor/' + (query.toString() ? '?' + query.toString() : '');
+}
+function addResult(item){ results.push(item); render(); }
+function render(){
+  const passed=results.filter(x=>x.ok).length;
+  const failed=results.length-passed;
+  $('summary').textContent=`Запитів: ${results.length} | HTTP успішно: ${passed} | Помилки: ${failed}\n\n`+
+    results.map(x=>`${x.ok?'PASS':'FAIL'} — ${x.name}: HTTP ${x.status} (${x.ms} ms)`).join('\n');
+  $('details').textContent=results.map(x=>
+    `${x.name}\nGET ${x.url}\nHTTP ${x.status} ${x.statusText}\nЧас: ${x.ms} ms\n\nВідповідь:\n${JSON.stringify(x.data,null,2)}`
+  ).join('\n\n'+'─'.repeat(65)+'\n\n');
+}
+function clearResults(){results.length=0;$('summary').textContent='Результати очищено.';$('details').textContent='';}
+
+async function runTest(name,params){
+  const url=makeUrl(params), start=performance.now(), headers={};
+  if(value('token')) headers.Authorization='Bearer '+value('token');
+  try{
+    const response=await fetch(url,{method:'GET',headers});
+    const raw=await response.text(); let data;
+    try{data=raw?JSON.parse(raw):null}catch{data=raw}
+    addResult({name,url,status:response.status,statusText:response.statusText,ms:Math.round(performance.now()-start),data,ok:response.ok});
+    return response.ok;
+  }catch(err){
+    addResult({name,url,status:'NETWORK ERROR',statusText:err.message,ms:Math.round(performance.now()-start),data:'Перевір API URL, FastAPI та CORS.',ok:false});
+    return false;
+  }
+}
+function runFieldTest(name,param,inputId){
+  const v=value(inputId);
+  if(!v){addResult({name,url:'(не сформовано)',status:'INVALID INPUT',statusText:'Заповни значення фільтра',ms:0,data:null,ok:false});return;}
+  return runTest(name,{[param]:v});
+}
+function runAvailabilityTest(){
+  const date=value('date'),time=value('time');
+  if(!date||!time){addResult({name:'Доступність',url:'(не сформовано)',status:'INVALID INPUT',statusText:'Заповни дату й час',ms:0,data:null,ok:false});return;}
+  return runTest('Лише date + time',{date,time});
+}
+function runPaginationTest(){
+  return runTest('Лише пагінація',{limit:value('limit'),offset:value('offset')});
+}
+function runCombinedTest(){
+  const params={
+    discipline_id:value('disciplineId'),
+    language_id:value('languageId'),
+    max_budget:value('maxBudget'),
+    min_rating:value('minRating')
+  };
+  return runTest('Комбінація discipline + language + budget + rating',params);
+}
+async function runAllSeparate(){
+  if(busy)return; busy=true;
+  const buttons=[...document.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);
+  results.length=0;render();
+  const tests=[
+    ['Усі ментори',{}],
+    ['Лише discipline_id',{discipline_id:value('disciplineId')}],
+    ['Лише language_id',{language_id:value('languageId')}],
+    ['Лише max_budget',{max_budget:value('maxBudget')}],
+    ['Лише min_rating',{min_rating:value('minRating')}],
+    ['Лише search',{search:value('search')}],
+    ['Лише date + time',{date:value('date'),time:value('time')}],
+    ['Лише limit + offset',{limit:value('limit'),offset:value('offset')}]
+  ];
+  for(const [name,params] of tests){
+    if(Object.values(params).some(v=>v==='')) {
+      addResult({name,url:'(не сформовано)',status:'INVALID INPUT',statusText:'Не заповнено параметр',ms:0,data:params,ok:false});
+    } else await runTest(name,params);
+  }
+  buttons.forEach(b=>b.disabled=false);busy=false;
+}
+if(!$('date').value)$('date').value=new Date().toISOString().slice(0,10);
+</script>
+</body>
+</html>

@@ -69,16 +69,25 @@ def check_duration(datetime_start: datetime, datetime_end: datetime, required_mi
 
 @router.post("/", response_model=SessionResponseSchema, status_code=status.HTTP_201_CREATED)
 def create_session(data: SessionCreateSchema, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
-    if current_user.role != UserRole.MENTOR:
-        raise HTTPException(status_code=403, detail="Only mentors can create sessions")
+    if current_user.role == UserRole.USER:
+        if data.mentor_id is None or data.student_id is not None:
+            raise HTTPException(status_code=400, detail="Students must provide mentor_id and must not provide student_id")
+        mentor = db.query(User).filter(User.id == data.mentor_id, User.role == UserRole.MENTOR).first()
+        student = current_user
+    elif current_user.role == UserRole.MENTOR:
+        if data.student_id is None or data.mentor_id is not None:
+            raise HTTPException(status_code=400, detail="Mentors must provide student_id and must not provide mentor_id")
+        mentor = current_user
+        student = db.query(User).filter(User.id == data.student_id, User.role == UserRole.USER).first()
+        if not student:
+            raise HTTPException(status_code=404, detail="Student not found")
+    else:
+        raise HTTPException(status_code=403, detail="Admins cannot create sessions")
 
-    mentor = current_user
+    if not mentor:
+        raise HTTPException(status_code=404, detail="Mentor not found")
 
     check_mentor_approved(mentor.id, db)
-
-    student = db.query(User).filter(User.id == data.student_id).first()
-    if not student or student.role != UserRole.USER:
-        raise HTTPException(status_code=404, detail="Student not found")
 
     discipline = db.query(Discipline).filter(Discipline.id == data.discipline_id).first()
     if not discipline:
@@ -86,12 +95,7 @@ def create_session(data: SessionCreateSchema, db: Session = Depends(get_db), cur
 
     mentor_discipline = check_mentor_discipline(mentor.id, discipline.id, db)
     check_duration(data.datetime_start, data.datetime_end, mentor_discipline.duration_in_minutes)
-    check_mentor_working_hours(
-        db,
-        mentor.id,
-        data.datetime_start,
-        data.datetime_end
-    )
+    check_mentor_working_hours(db, mentor.id, data.datetime_start, data.datetime_end)
     check_session_conflict(db, mentor.id, student.id, data.datetime_start, data.datetime_end)
 
     new_session = SessionModel(
@@ -203,42 +207,48 @@ def update_session(session_id: int, data: SessionUpdateSchema, db: Session = Dep
 @router.patch("/{session_id}/status", response_model=SessionResponseSchema)
 def update_session_status(session_id: int, data: SessionStatusUpdateSchema, db: Session = Depends(get_db), current_user: User = Depends(get_current_user)):
     session = get_session_or_404(session_id, db)
-
     check_session_access(session, current_user)
 
     old_status = session.status
     new_status = data.status
-
     if old_status == new_status:
         return session
 
-    if current_user.id == session.student_id:
-        if old_status != StatusSession.PENDING:
-            raise HTTPException(status_code=400, detail="Only pending proposals can be accepted or rejected")
-
-        if new_status not in [ StatusSession.CONFIRMED, StatusSession.REJECTED ]:
-            raise HTTPException(status_code=403, detail="Students can only accept or reject proposals")
-
-    elif current_user.id == session.mentor_id:
+    if current_user.id == session.mentor_id:
         allowed_transitions = {
-            StatusSession.PENDING: [StatusSession.CANCELED_BY_MENTOR],
+            StatusSession.PENDING: [StatusSession.CONFIRMED, StatusSession.REJECTED, StatusSession.CANCELED_BY_MENTOR],
             StatusSession.CONFIRMED: [StatusSession.STARTED, StatusSession.CANCELED_BY_MENTOR],
-            StatusSession.STARTED: [StatusSession.COMPLETED]
+            StatusSession.STARTED: [StatusSession.COMPLETED, StatusSession.NO_SHOW],
         }
-
         if new_status not in allowed_transitions.get(old_status, []):
             raise HTTPException(status_code=403, detail="Invalid status transition for mentor")
 
+        # Pending bookings reserve the slot already. Re-check conflicts before
+        # confirmation to protect against concurrent or manually-created records.
+        if new_status == StatusSession.CONFIRMED:
+            check_session_conflict(
+                db, session.mentor_id, session.student_id,
+                session.datetime_start, session.datetime_end,
+                exclude_session_id=session.id,
+            )
+
+    elif current_user.id == session.student_id:
+        allowed_transitions = {
+            # Supports accepting/rejecting a proposal created by the mentor,
+            # as well as canceling a booking made by the student.
+            StatusSession.PENDING: [StatusSession.CONFIRMED, StatusSession.REJECTED, StatusSession.CANCELED_BY_STUDENT],
+            StatusSession.CONFIRMED: [StatusSession.CANCELED_BY_STUDENT],
+        }
+        if new_status not in allowed_transitions.get(old_status, []):
+            raise HTTPException(status_code=403, detail="Invalid status transition for student")
 
     elif current_user.role == UserRole.ADMIN:
-        allowed_admin_statuses = set(StatusSession)
-        if new_status not in allowed_admin_statuses:
+        if new_status not in set(StatusSession):
             raise HTTPException(status_code=400, detail="Invalid session status")
     else:
         raise HTTPException(status_code=403, detail="Not allowed")
 
     session.status = new_status
-
     try:
         db.commit()
         db.refresh(session)

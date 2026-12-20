@@ -5,7 +5,8 @@ from models.sessions import StatusSession
 
 
 class SessionCreateSchema(BaseModel):
-    student_id: int
+    mentor_id: int | None = None
+    student_id: int | None = None
     discipline_id: int
     title: str
     description: str | None = None
@@ -16,6 +17,8 @@ class SessionCreateSchema(BaseModel):
 
     @model_validator(mode="after")
     def validate_dates(self):
+        if (self.mentor_id is None) == (self.student_id is None):
+            raise ValueError("Provide exactly one of mentor_id (student booking) or student_id (mentor-created session)")
         if self.datetime_start >= self.datetime_end:
             raise ValueError("End must be later than start")
         if self.datetime_start.tzinfo is None or self.datetime_end.tzinfo is None:

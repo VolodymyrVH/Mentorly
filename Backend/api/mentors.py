@@ -1,16 +1,18 @@
 from fastapi import APIRouter, HTTPException, Depends, Query
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from datetime import date, time
 from decimal import Decimal
 from schemas.mentors import *
 from models.users import User, UserRole
 from models.disciplines import Discipline
+from models.languages import Language, MentorLanguage
+from services.availability_service import build_availability
 from models.mentors import *
 from core.database import get_db
 from api.auth import get_current_user
 from services.mentor_rating import calculate_mentor_rating
 from services.mentor_price_recom import get_mentor_recommendations
-
 
 
 router = APIRouter(prefix="/mentor", tags=["tags"])
@@ -251,6 +253,86 @@ def get_mentor_rating(mentor_id: int, db: Session = Depends(get_db),):
 
     return calculate_mentor_rating(db, mentor_id)
 
+
+
+@router.get("/")
+def list_mentors(discipline_id: int | None = None, language_id: int | None = None, max_budget: Decimal | None = Query(default=None, gt=0), min_rating: Decimal | None = Query(default=None, ge=0, le=5), 
+                 search: str | None = Query(default=None, min_length=1, max_length=100), requested_date: date | None = Query(default=None, alias="date"), requested_time: time | None = Query(default=None, alias="time"), 
+                 limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), db: Session = Depends(get_db), current_user: User = Depends(get_current_user),):
+    if current_user.role != UserRole.USER:
+        raise HTTPException(status_code=403, detail="Only students can browse mentors")
+
+    if (requested_date is None) != (requested_time is None):
+        raise HTTPException(status_code=400, detail="Provide both date and time, or neither")
+    if requested_date is not None and discipline_id is None:
+        raise HTTPException(status_code=400, detail="discipline_id is required when filtering by date and time")
+    if requested_time is not None and (requested_time.second != 0 or requested_time.microsecond != 0 or requested_time.minute not in (0, 30)):
+        raise HTTPException(status_code=400, detail="Time must be in HH:MM format and start on a 30-minute interval")
+
+    query = (db.query(User, MentorProfiles).join(MentorProfiles, MentorProfiles.mentor_id == User.id).filter(User.role == UserRole.MENTOR, MentorProfiles.approval_status.is_(True)))
+
+    if discipline_id is not None:
+        query = query.filter(User.id.in_(db.query(MentorDiscipline.mentor_id).filter(MentorDiscipline.discipline_id == discipline_id)))
+    else:
+        query = query.filter(User.id.in_(db.query(MentorDiscipline.mentor_id)))
+    if language_id is not None:
+        query = query.filter(User.id.in_(db.query(MentorLanguage.mentor_id).filter(MentorLanguage.language_id == language_id)))
+    if max_budget is not None:
+        budget_query = db.query(MentorDiscipline.mentor_id).filter(MentorDiscipline.price <= max_budget)
+        if discipline_id is not None:
+            budget_query = budget_query.filter(MentorDiscipline.discipline_id == discipline_id)
+        query = query.filter(User.id.in_(budget_query))
+    if min_rating is not None:
+        query = query.filter(MentorProfiles.rating >= min_rating)
+    if search:
+        term = f"%{search.strip()}%"
+        query = query.filter(or_(User.firstname.ilike(term), User.lastname.ilike(term), MentorProfiles.bio.ilike(term), MentorProfiles.degree.ilike(term)))
+
+    candidates = query.order_by(MentorProfiles.rating.desc(), MentorProfiles.review_count.desc(), User.id.asc()).all()
+    results = []
+
+    for mentor, profile in candidates:
+        if requested_date is not None and requested_time is not None:
+            availability = build_availability(
+                db=db,
+                mentor_id=mentor.id,
+                student_id=current_user.id,
+                requested_date=requested_date,
+                duration_minutes=(db.query(MentorDiscipline.duration_in_minutes).filter(MentorDiscipline.mentor_id == mentor.id, MentorDiscipline.discipline_id == discipline_id).scalar()),
+            )
+            requested_start = f"{requested_date.isoformat()}T{requested_time.strftime('%H:%M:%S')}"
+            if not any(slot["datetime_start"] == requested_start for slot in availability["available_slots"]):
+                continue
+
+        discipline_query = db.query(MentorDiscipline, Discipline).join(Discipline, MentorDiscipline.discipline_id == Discipline.id).filter(MentorDiscipline.mentor_id == mentor.id)
+        if discipline_id is not None:
+            discipline_query = discipline_query.filter(MentorDiscipline.discipline_id == discipline_id)
+        if max_budget is not None:
+            discipline_query = discipline_query.filter(MentorDiscipline.price <= max_budget)
+        disciplines = discipline_query.all()
+
+        language_rows = (db.query(Language.id, Language.name).join(MentorLanguage, MentorLanguage.language_id == Language.id).filter(MentorLanguage.mentor_id == mentor.id).order_by(Language.name).all())
+
+        results.append({
+            "mentor_id": mentor.id,
+            "firstname": mentor.firstname,
+            "lastname": mentor.lastname,
+            "profile_picture": mentor.profile_picture,
+            "bio": profile.bio,
+            "degree": profile.degree,
+            "experience_years": profile.experience_years,
+            "rating": profile.rating,
+            "review_count": profile.review_count,
+            "disciplines": [
+                {"discipline_id": item.id, "discipline_name": discipline.name,
+                 "price": item.price, "duration_in_minutes": item.duration_in_minutes}
+                for item, discipline in disciplines
+            ],
+            "languages": [{"language_id": language.id, "language_name": language.name} for language in language_rows],
+        })
+
+    total = len(results)
+    return {"total": total, "limit": limit, "offset": offset, "mentors": results[offset:offset + limit]}
 
 
 @router.get("/recommendations")
